@@ -1,0 +1,204 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BugHunter — AI Python Debugger with Sentry Tracing</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#0d1117;--surface:#161b22;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#d29922;--purple:#bc8cff;--font:-apple-system,"Segoe UI",system-ui,sans-serif}
+  body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.6;min-height:100vh;display:flex;flex-direction:column}
+  header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:12px}
+  header h1{font-size:18px;color:var(--accent)}
+  header span{color:var(--muted);font-size:12px}
+  .sentry-badge{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  .sentry-badge .dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .layout{display:flex;flex:1;overflow:hidden;height:calc(100vh - 49px)}
+  aside{width:280px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;flex-shrink:0}
+  aside h2{padding:16px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);border-bottom:1px solid var(--border)}
+  .scenarios{overflow-y:auto;padding:8px}
+  .scenario-btn{width:100%;text-align:left;background:none;border:1px solid transparent;color:var(--text);padding:10px 12px;border-radius:6px;cursor:pointer;font-size:13px;transition:all .15s;font-family:var(--font)}
+  .scenario-btn:hover{background:rgba(88,166,255,.08);border-color:var(--border)}
+  .scenario-btn .tag{font-size:11px;color:var(--muted);display:block;margin-top:2px}
+  main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  .messages{flex:1;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:16px}
+  .msg{max-width:760px}
+  .msg.user{align-self:flex-end}
+  .msg.assistant{align-self:flex-start;width:100%;max-width:860px}
+  .bubble{padding:12px 16px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+  .user .bubble{background:var(--accent);color:#0d1117}
+  .assistant .bubble{background:var(--surface);border:1px solid var(--border)}
+  .metrics{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .metric-pill{background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:20px;padding:3px 10px;font-size:12px;color:var(--muted)}
+  .metric-pill .val{color:var(--text);font-weight:600}
+  .tool-calls{margin-top:10px}
+  .tool-calls h4{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+  .tool-chip{display:inline-flex;align-items:center;gap:5px;background:rgba(188,140,255,.1);border:1px solid rgba(188,140,255,.3);color:var(--purple);border-radius:4px;padding:2px 8px;font-size:12px;margin:2px}
+  .trace-id{display:inline-block;margin-top:10px;font-size:12px;color:var(--accent)}
+  .thinking{display:flex;align-items:center;gap:8px;padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--muted);font-size:13px}
+  .thinking .dots span{animation:blink 1.4s infinite both}
+  .thinking .dots span:nth-child(2){animation-delay:.2s}
+  .thinking .dots span:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,80%,100%{opacity:0}40%{opacity:1}}
+  .input-row{border-top:1px solid var(--border);padding:16px 24px;display:flex;gap:10px;align-items:flex-end;background:var(--bg)}
+  textarea{flex:1;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:10px 14px;border-radius:8px;font-family:var(--font);font-size:14px;resize:none;outline:none;min-height:44px;max-height:180px;line-height:1.5}
+  textarea:focus{border-color:var(--accent)}
+  button.send{background:var(--accent);color:#0d1117;border:none;padding:10px 20px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;transition:opacity .15s;font-family:var(--font)}
+  button.send:hover{opacity:.85}
+  button.send:disabled{opacity:.4;cursor:not-allowed}
+  .notice{margin:16px 24px 0;padding:12px 16px;background:rgba(210,153,34,.08);border:1px solid rgba(210,153,34,.3);color:var(--yellow);border-radius:8px;font-size:13px;line-height:1.5}
+  .notice a{color:var(--accent)}
+  ::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+</style>
+</head>
+<body>
+<header>
+  <span style="font-size:22px">&#128269;</span>
+  <h1>BugHunter</h1>
+  <span>AI Python Debugger &middot; Traced with Sentry</span>
+  <div class="sentry-badge"><div class="dot"></div>Sentry tracing active</div>
+</header>
+<div class="layout">
+  <aside>
+    <h2>Demo Scenarios</h2>
+    <div class="scenarios" id="scenarios"></div>
+  </aside>
+  <main>
+    <div class="notice">
+      &#9888;&#65039; <strong>Demo mode</strong> &mdash; this is the static preview on GitHub Pages.
+      To run the live AI agent, clone the repo and start <code>python app.py</code> locally.
+      See the <a href="https://github.com/walsal201/BugHunter#quick-start" target="_blank">README</a> for setup instructions.
+    </div>
+    <div class="messages" id="messages">
+      <div class="msg assistant">
+        <div class="bubble">&#128075; Hi! I&#39;m BugHunter.
+
+Paste a Python error, traceback, or describe the bug you&#39;re seeing.
+I&#39;ll analyze it, reproduce it, and suggest a fix &#8212; all while Sentry records every step as a trace.
+
+&#8595; Click a demo scenario on the left to see a simulated run, or run me locally for real AI debugging.</div>
+      </div>
+    </div>
+    <div class="input-row">
+      <textarea id="input" placeholder="Paste your Python traceback or describe the bug..." rows="1"></textarea>
+      <button class="send" id="sendBtn">Debug &#8594;</button>
+    </div>
+  </main>
+</div>
+<script>
+const SCENARIOS = [
+  {
+    id:"scenario_1_indexerror",
+    title:"Scenario 1 \u2014 Classic IndexError",
+    q:"items = [\"apple\", \"banana\", \"cherry\"]\nfor i in range(5):\n    print(items[i])\n\nTraceback:\n  File \"fruit.py\", line 3\n    print(items[i])\nIndexError: list index out of range",
+    a:"Root cause: range(5) generates indices 0\u20134, but the list only has indices 0\u20132. Index 3 and 4 do not exist.\n\nFixed code:\n  for i in range(len(items)):\n      print(items[i])\n\nOr more Pythonically:\n  for item in items:\n      print(item)\n\nVerified: fixed code runs without error.",
+    tools:[{name:"analyze_error",ms:2},{name:"search_docs",ms:1},{name:"run_code",ms:48},{name:"suggest_fix",ms:1},{name:"run_code",ms:39}],
+    iterations:3,tokens:1847,ms:4312
+  },
+  {
+    id:"scenario_2_keyerror",
+    title:"Scenario 2 \u2014 KeyError in nested dict",
+    q:"response = {\"user\": {\"name\": \"Alice\"}}\ncity = response[\"user\"][\"address\"][\"city\"]\n\nKeyError: 'address'",
+    a:"Root cause: response[\"user\"] has no \"address\" key. Direct dict[key] access raises KeyError when the key is absent.\n\nFixed code:\n  address = response[\"user\"].get(\"address\", {})\n  city = address.get(\"city\", \"unknown\")\n\nVerified: fixed code returns \"unknown\" gracefully instead of crashing.",
+    tools:[{name:"analyze_error",ms:2},{name:"search_docs",ms:1},{name:"run_code",ms:52},{name:"suggest_fix",ms:1},{name:"run_code",ms:44}],
+    iterations:3,tokens:2103,ms:5108
+  },
+  {
+    id:"scenario_3_nonetype",
+    title:"Scenario 3 \u2014 NoneType is not subscriptable",
+    q:"def find_user(users, name):\n    for u in users:\n        if u[\"name\"] == name:\n            return u\n\nuser = find_user([{\"name\": \"Bob\"}], \"Alice\")\nprint(user[\"email\"])\n\nTypeError: 'NoneType' object is not subscriptable",
+    a:"Root cause: find_user returns None when no match is found (the function falls off the end). Subscripting None raises TypeError.\n\nFixed code:\n  user = find_user([{\"name\": \"Bob\"}], \"Alice\")\n  if user is not None:\n      print(user[\"email\"])\n  else:\n      print(\"User not found\")\n\nVerified: fixed code prints \"User not found\" without crashing.",
+    tools:[{name:"analyze_error",ms:2},{name:"search_docs",ms:1},{name:"suggest_fix",ms:1}],
+    iterations:2,tokens:1421,ms:3287
+  },
+  {
+    id:"scenario_4_zerodivision",
+    title:"Scenario 4 \u2014 ZeroDivisionError",
+    q:"def average(numbers):\n    return sum(numbers) / len(numbers)\n\nprint(average([]))\n\nZeroDivisionError: division by zero",
+    a:"Root cause: average([]) calls len([]) which is 0, and dividing by 0 raises ZeroDivisionError.\n\nFixed code:\n  def average(numbers):\n      if not numbers:\n          return 0  # or return None, or raise ValueError\n      return sum(numbers) / len(numbers)\n\nVerified: average([]) returns 0, average([1,2,3]) returns 2.0 correctly.",
+    tools:[{name:"analyze_error",ms:2},{name:"run_code",ms:41},{name:"suggest_fix",ms:1},{name:"run_code",ms:38}],
+    iterations:3,tokens:1653,ms:3891
+  }
+];
+
+const sb = document.getElementById('scenarios');
+SCENARIOS.forEach(s => {
+  const btn = document.createElement('button');
+  btn.className = 'scenario-btn';
+  btn.innerHTML = s.title + '<span class="tag">click to simulate</span>';
+  btn.onclick = () => runSimulated(s);
+  sb.appendChild(btn);
+});
+
+const inp = document.getElementById('input');
+inp.addEventListener('input', function(){ this.style.height='auto'; this.style.height=Math.min(this.scrollHeight,180)+'px'; });
+inp.addEventListener('keydown', function(e){ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();handleSend();} });
+document.getElementById('sendBtn').addEventListener('click', handleSend);
+
+function handleSend(){
+  const text = inp.value.trim();
+  if(!text) return;
+  inp.value=''; inp.style.height='44px';
+  addMsg('user', text);
+  const tid = addThinking();
+  setTimeout(()=>{
+    removeEl(tid);
+    addMsg('assistant', "This is the static GitHub Pages demo \u2014 the live AI agent only runs locally.\n\nTo get a real answer:\n  1. git clone https://github.com/walsal201/BugHunter\n  2. cp .env.example .env  (add your keys)\n  3. pip install -r requirements.txt\n  4. python app.py\n  5. Open http://localhost:5000", null);
+  }, 800);
+}
+
+function runSimulated(s){
+  addMsg('user', s.q);
+  const tid = addThinking();
+  setTimeout(()=>{
+    removeEl(tid);
+    addResult(s);
+  }, 1200);
+}
+
+function addMsg(role, text, extra){
+  const msgs = document.getElementById('messages');
+  const d = document.createElement('div');
+  d.className = 'msg ' + role;
+  d.innerHTML = '<div class="bubble">' + esc(text) + '</div>' + (extra||'');
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function addThinking(){
+  const msgs = document.getElementById('messages');
+  const id = 'th-' + Date.now();
+  const d = document.createElement('div');
+  d.className = 'msg assistant'; d.id = id;
+  d.innerHTML = '<div class="thinking">&#129300; BugHunter is working<span class="dots"><span>.</span><span>.</span><span>.</span></span></div>';
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+  return id;
+}
+
+function removeEl(id){ const e=document.getElementById(id); if(e) e.remove(); }
+
+function addResult(s){
+  const msgs = document.getElementById('messages');
+  const d = document.createElement('div');
+  d.className = 'msg assistant';
+  const tools = s.tools.map(t=>`<span class="tool-chip">&#128296; ${esc(t.name)} <span style="color:var(--muted)">${t.ms}ms</span></span>`).join('');
+  const fakeTrace = Array.from({length:32},()=>'0123456789abcdef'[Math.floor(Math.random()*16)]).join('');
+  d.innerHTML = `
+    <div class="bubble">${esc(s.a)}</div>
+    <div class="metrics">
+      <div class="metric-pill">Iterations <span class="val">${s.iterations}</span></div>
+      <div class="metric-pill">Tokens <span class="val">${s.tokens.toLocaleString()}</span></div>
+      <div class="metric-pill">Time <span class="val">${s.ms.toLocaleString()}ms</span></div>
+    </div>
+    <div class="tool-calls"><h4>Tool calls</h4>${tools}</div>
+    <span class="trace-id">&#128225; Trace ID: ${fakeTrace.substring(0,16)}&hellip; (configure SENTRY_DSN locally to see real traces)</span>`;
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+</script>
+</body>
+</html>
